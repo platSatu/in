@@ -3,7 +3,6 @@
 namespace App\Services\InaStudy;
 
 use App\Models\ApplicationDocument;
-use App\Models\ApplicationPayment;
 use App\Models\DocumentType;
 use App\Models\Student;
 use App\Models\UniversityApplication;
@@ -57,9 +56,8 @@ class DocumentCompleteness
         return UniversityApplication::query()
             ->where('status', '!=', UniversityApplication::STATUS_CANCELLED)
             ->whereHas('formDetail', fn (Builder $f) => $f->whereNotNull('terms_accepted_at'))
-            ->whereHas('payments', fn (Builder $p) => $p
-                ->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
-                ->where('status', ApplicationPayment::STATUS_PAID));
+            // Sudah bayar, atau bayar di belakang (30 November 2026) -- lihat UniversityApplication::registrationFeeOpen().
+            ->registrationFeeOpen();
     }
 
     /**

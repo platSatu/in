@@ -164,11 +164,12 @@
                                 'language' => $d->language,
                                 'tuition_fee' => $d->tuition_fee,
                                 'registration_fee_amount' => $d->registration_fee_amount,
+                                'registration_fee_pay_later' => (bool) $d->registration_fee_pay_later,
                                 'csca_subject' => $d->csca_subject,
                             ];
                         })->toArray());
                         if (empty($existingDegrees)) {
-                            $existingDegrees = [['id' => null, 'degree' => null, 'course_name' => null, 'intake' => null, 'duration' => null, 'starting_date' => null, 'application_deadline' => null, 'language' => null, 'tuition_fee' => null, 'registration_fee_amount' => null, 'csca_subject' => null]];
+                            $existingDegrees = [['id' => null, 'degree' => null, 'course_name' => null, 'intake' => null, 'duration' => null, 'starting_date' => null, 'application_deadline' => null, 'language' => null, 'tuition_fee' => null, 'registration_fee_amount' => null, 'registration_fee_pay_later' => false, 'csca_subject' => null]];
                         }
                     @endphp
 
@@ -279,6 +280,13 @@
                                         @error('degree_intakes.' . $index . '.registration_fee_amount')
                                             <div class="invalid-feedback">{{ $message }}</div>
                                         @enderror
+                                        {{-- Registration Fee "Bayar di belakang" (30 November 2026): ON = tidak dibayar saat checkout, ditagih admin di akhir. --}}
+                                        <input type="hidden" name="degree_intakes[{{ $index }}][registration_fee_pay_later]" value="0">
+                                        <div class="form-check form-switch mt-2">
+                                            <input type="checkbox" class="form-check-input" role="switch" name="degree_intakes[{{ $index }}][registration_fee_pay_later]" id="payLater_{{ $index }}" value="1" {{ ! empty(old('degree_intakes.' . $index . '.registration_fee_pay_later', $row['registration_fee_pay_later'] ?? false)) ? 'checked' : '' }}>
+                                            <label class="form-check-label" for="payLater_{{ $index }}" style="font-size:13.5px;">Bayar di belakang</label>
+                                        </div>
+                                        <div class="form-text" style="font-size:12px;">ON: Registration Fee tidak dibayar saat apply, ditagih admin di akhir (bayar penuh, tanpa DP).</div>
                                     </div>
                                     <div class="col-md-4">
                                         {{--
@@ -598,6 +606,13 @@
             <div class="col-md-4">
                 <label class="form-label">Registration Fee (Rp)</label>
                 <input type="number" min="0" name="degree_intakes[__INDEX__][registration_fee_amount]" class="form-control" placeholder="0">
+                {{-- Registration Fee "Bayar di belakang" (30 November 2026): ON = tidak dibayar saat checkout, ditagih admin di akhir. --}}
+                <input type="hidden" name="degree_intakes[__INDEX__][registration_fee_pay_later]" value="0">
+                <div class="form-check form-switch mt-2">
+                    <input type="checkbox" class="form-check-input" role="switch" name="degree_intakes[__INDEX__][registration_fee_pay_later]" id="payLater___INDEX__" value="1">
+                    <label class="form-check-label" for="payLater___INDEX__" style="font-size:13.5px;">Bayar di belakang</label>
+                </div>
+                <div class="form-text" style="font-size:12px;">ON: Registration Fee tidak dibayar saat apply, ditagih admin di akhir (bayar penuh, tanpa DP).</div>
             </div>
             <div class="col-md-4">
                 <label class="form-label d-block">CSCA Subject</label>

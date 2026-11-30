@@ -120,6 +120,15 @@ class ApplicationAdminService
 
             if (! $feePaid) {
                 $data['registration_fee_amount'] = $course->registration_fee_amount;
+                // Bayar di belakang yang sudah ditagih (30 November 2026): tagihan lama ditutup, nominal mengikuti
+                // jurusan baru (aplikasi bayar di muka yang belum bayar memang tidak pernah punya tagihan ini).
+                $data['registration_fee_due'] = null;
+
+                // Pindah ke jurusan bayar di belakang: Formulir & Dokumen langsung terbuka, status sama dengan checkout.
+                if ($course->registration_fee_pay_later && empty($application->admission_status)) {
+                    $data['admission_status'] = UniversityApplication::ADMISSION_STATUS_UNDER_REVIEW;
+                }
+
                 $this->expirePending($registrationPayments);
             } else {
                 $covered = (int) $application->registration_fee_amount - (int) $application->registration_fee_due;

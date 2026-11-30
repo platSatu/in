@@ -242,6 +242,13 @@
                                     @error('degree_intakes.0.registration_fee_amount')
                                         <div class="invalid-feedback">{{ $message }}</div>
                                     @enderror
+                                    {{-- Registration Fee "Bayar di belakang" (30 November 2026): ON = tidak dibayar saat checkout, ditagih admin di akhir. --}}
+                                    <input type="hidden" name="degree_intakes[0][registration_fee_pay_later]" value="0">
+                                    <div class="form-check form-switch mt-2">
+                                        <input type="checkbox" class="form-check-input" role="switch" name="degree_intakes[0][registration_fee_pay_later]" id="payLater_0" value="1" {{ ! empty(old('degree_intakes.0.registration_fee_pay_later')) ? 'checked' : '' }}>
+                                        <label class="form-check-label" for="payLater_0" style="font-size:13.5px;">Bayar di belakang</label>
+                                    </div>
+                                    <div class="form-text" style="font-size:12px;">ON: Registration Fee tidak dibayar saat apply, ditagih admin di akhir (bayar penuh, tanpa DP).</div>
                                 </div>
                                 <div class="col-md-4">
                                     {{--
@@ -548,6 +555,13 @@
             <div class="col-md-4">
                 <label class="form-label">Registration Fee (Rp)</label>
                 <input type="number" min="0" name="degree_intakes[__INDEX__][registration_fee_amount]" class="form-control" placeholder="0">
+                {{-- Registration Fee "Bayar di belakang" (30 November 2026): ON = tidak dibayar saat checkout, ditagih admin di akhir. --}}
+                <input type="hidden" name="degree_intakes[__INDEX__][registration_fee_pay_later]" value="0">
+                <div class="form-check form-switch mt-2">
+                    <input type="checkbox" class="form-check-input" role="switch" name="degree_intakes[__INDEX__][registration_fee_pay_later]" id="payLater___INDEX__" value="1">
+                    <label class="form-check-label" for="payLater___INDEX__" style="font-size:13.5px;">Bayar di belakang</label>
+                </div>
+                <div class="form-text" style="font-size:12px;">ON: Registration Fee tidak dibayar saat apply, ditagih admin di akhir (bayar penuh, tanpa DP).</div>
             </div>
             <div class="col-md-4">
                 <label class="form-label d-block">CSCA Subject</label>

@@ -158,7 +158,11 @@
                                 </div>
                             </div>
                             <div class="uni-price">
-                                @if($fee > 0)
+                                @if($fee > 0 && $course->registration_fee_pay_later)
+                                    {{-- Bayar di belakang (30 November 2026): penuh, tidak dibayar saat checkout. --}}
+                                    <strong>Rp {{ number_format($fee, 0, ',', '.') }}</strong>
+                                    <small>Pay later</small>
+                                @elseif($fee > 0)
                                     @if($isDeposit)
                                         <s>Rp {{ number_format($fee, 0, ',', '.') }}</s>
                                         <strong>Rp {{ number_format(ceil($fee / 2), 0, ',', '.') }}</strong>
@@ -190,7 +194,8 @@
             @if($items->isNotEmpty())
                 @php
                     $charge = fn ($fee) => $isDeposit ? ceil((int) $fee / 2) : (int) $fee;
-                    $total = $items->sum(fn ($item) => $charge($item['course']->registration_fee_amount));
+                    // Bayar di belakang (30 November 2026) tidak ikut dibayar sekarang.
+                    $total = $items->reject(fn ($item) => $item['course']->registration_fee_pay_later)->sum(fn ($item) => $charge($item['course']->registration_fee_amount));
                     // Aplikasi yang menunggu bayar ikut ditagih di transaksi yang sama (26 November 2026), jadi total sama dengan halaman bayar.
                     $unpaidTotal = $unpaid->sum(fn ($application) => $charge($application->registration_fee_amount));
                     $blocked = $hasMissingFee || $overLimit;
@@ -204,15 +209,20 @@
                         @endif
                         <div class="row-line align-items-center"><span>Pay now</span><span class="total">Rp {{ number_format($total + $unpaidTotal, 0, ',', '.') }}</span></div>
 
+                        @if($items->contains(fn ($item) => $item['course']->registration_fee_pay_later))
+                            <div class="note mb-3"><i class="bi bi-info-circle"></i> Universities marked "Pay later" are not paid at checkout. Our team will send you the payment link when it is due (full fee, no deposit).</div>
+                        @endif
                         @if($isDeposit)
                             <div class="note mb-3"><i class="bi bi-info-circle"></i> Since you are applying to more than one university, you only pay a 50% deposit for each one now. Our team will send you the rest later.</div>
                         @endif
 
                         <form method="POST" action="{{ route('student-portal.apply.cart.checkout') }}" onsubmit="this.querySelector('button').disabled = true;">
                             @csrf
-                            <button type="submit" class="btn-brand" @disabled($blocked) @if($blocked) style="opacity:.55;cursor:not-allowed;" @endif><i class="bi bi-lock-fill me-1"></i> Checkout &amp; Pay</button>
+                            <button type="submit" class="btn-brand" @disabled($blocked) @if($blocked) style="opacity:.55;cursor:not-allowed;" @endif><i class="bi bi-lock-fill me-1"></i> {!! $hasPayNow || $unpaid->isNotEmpty() ? 'Checkout &amp; Pay' : 'Checkout' !!}</button>
                         </form>
-                        <div class="text-muted mt-2" style="font-size:12.5px;"><i class="bi bi-clock"></i> Please complete the payment within {{ $paymentWindow }} minutes after checkout, otherwise the application is cancelled automatically.</div>
+                        @if($hasPayNow)
+                            <div class="text-muted mt-2" style="font-size:12.5px;"><i class="bi bi-clock"></i> Please complete the payment within {{ $paymentWindow }} minutes after checkout, otherwise the application is cancelled automatically.</div>
+                        @endif
 
                         <div class="d-grid gap-2 mt-2">
                             <a href="{{ route('frontend.university.catalog') }}" @class(['btn-soft', 'disabled' => $items->count() >= $max])>

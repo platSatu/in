@@ -154,7 +154,10 @@ class ManualApplicationRegistrar
                 'registration_fee_amount' => $item['course']->registration_fee_amount,
                 'status' => UniversityApplication::STATUS_SUBMITTED,
                 'submitted_at' => now(),
-            ]));
+            ] + ($item['course']->registration_fee_pay_later
+                // Bayar di belakang (30 November 2026): Formulir & Dokumen langsung terbuka, sama dengan checkout siswa.
+                ? ['admission_status' => UniversityApplication::ADMISSION_STATUS_UNDER_REVIEW]
+                : [])));
 
             // Transfer manual: sama dengan tombol "Tandai Lunas" (UniversityApplicationController::updateFees).
             // Nominal dihitung setelah semua aplikasi dibuat, supaya DP 50% ikut jumlah kampus terbaru.

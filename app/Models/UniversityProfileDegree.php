@@ -47,6 +47,9 @@ class UniversityProfileDegree extends Model
         // lihat migration add_registration_fee_and_csca_subject_to_
         // university_profile_degrees_table & ApplyController::store().
         'registration_fee_amount',
+        // Registration Fee "Bayar di belakang" (30 November 2026): true = ditagih admin di belakang, bukan saat
+        // checkout. Di-snapshot ke aplikasi lewat UniversityApplication::courseSnapshot().
+        'registration_fee_pay_later',
         'csca_subject',
         'sort_order',
     ];
@@ -56,6 +59,7 @@ class UniversityProfileDegree extends Model
         'application_deadline' => 'date',
         'tuition_fee' => 'integer',
         'registration_fee_amount' => 'integer',
+        'registration_fee_pay_later' => 'boolean',
         // FIX (permintaan user, 16 September 2026): CSCA Subject sekarang
         // bisa dipilih LEBIH DARI SATU (checkbox, bukan dropdown single lagi)
         // -- disimpan sebagai JSON array di kolom string yang sama (cast

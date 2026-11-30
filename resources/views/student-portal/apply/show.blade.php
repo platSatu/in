@@ -168,7 +168,10 @@
                 <div class="fee-box">
                     <div>
                         <div class="label">Registration Fee</div>
-                        <div class="text-muted" style="font-size:13px;">Paid separately, our team will guide you after you submit this application.</div>
+                        {{-- Bayar di belakang (30 November 2026). --}}
+                        <div class="text-muted" style="font-size:13px;">{{ $lockedCoursePayLater
+                            ? 'Paid later: no payment at checkout, our team will send you the payment link when it is due.'
+                            : 'Paid separately, our team will guide you after you submit this application.' }}</div>
                     </div>
                     <div class="amount">Rp {{ number_format($courseRegistrationFeeAmount, 0, ',', '.') }}</div>
                 </div>

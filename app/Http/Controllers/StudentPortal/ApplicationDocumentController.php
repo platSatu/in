@@ -322,10 +322,8 @@ class ApplicationDocumentController extends Controller
      */
     private function blockIfRegistrationFeeUnpaid(UniversityApplication $application): ?RedirectResponse
     {
-        $isPaid = ApplicationPayment::where('application_id', $application->id)
-            ->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
-            ->where('status', ApplicationPayment::STATUS_PAID)
-            ->exists();
+        // Bayar di belakang (30 November 2026) ikut terbuka tanpa pembayaran, lihat UniversityApplication::registrationFeeOpen().
+        $isPaid = $application->registrationFeeOpen();
 
         // Cukup sudah pernah bayar Registration Fee (23 November 2026): sisa pelunasan DP 50% (apply >1 kampus)
         // maupun kekurangan setelah upgrade jurusan TIDAK mengunci dokumen -- dilunasi saat hasil kampus keluar.

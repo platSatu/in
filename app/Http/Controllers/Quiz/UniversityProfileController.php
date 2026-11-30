@@ -171,6 +171,8 @@ public function store(Request $request)
         // ApplyController::store() & migration add_registration_fee_and_
         // csca_subject_to_university_profile_degrees_table.
         'degree_intakes.*.registration_fee_amount' => 'nullable|integer|min:0',
+        // Switch "Bayar di belakang" Registration Fee (30 November 2026), lihat UniversityProfileDegree.
+        'degree_intakes.*.registration_fee_pay_later' => 'nullable|boolean',
         // FIX (permintaan user, 16 September 2026): CSCA Subject sekarang
         // checkbox, bisa dicentang LEBIH DARI SATU -- dikirim sebagai array
         // (degree_intakes[X][csca_subject][]), bukan 1 string lagi.
@@ -289,6 +291,7 @@ public function store(Request $request)
             'language' => $row['language'] ?? null,
             'tuition_fee' => $row['tuition_fee'] ?? null,
             'registration_fee_amount' => $row['registration_fee_amount'] ?? null,
+            'registration_fee_pay_later' => (bool) ($row['registration_fee_pay_later'] ?? false),
             'csca_subject' => $row['csca_subject'] ?? null,
             'sort_order' => $index,
         ]);
@@ -392,6 +395,8 @@ public function store(Request $request)
             'degree_intakes.*.language' => 'nullable|string|max:255',
             'degree_intakes.*.tuition_fee' => 'nullable|integer|min:0',
             'degree_intakes.*.registration_fee_amount' => 'nullable|integer|min:0',
+            // Switch "Bayar di belakang" Registration Fee (30 November 2026), lihat UniversityProfileDegree.
+            'degree_intakes.*.registration_fee_pay_later' => 'nullable|boolean',
             'degree_intakes.*.csca_subject' => 'nullable|array',
             'degree_intakes.*.csca_subject.*' => ['string', Rule::in(UniversityProfileDegree::CSCA_SUBJECTS)],
             'payments' => 'nullable|array',
@@ -479,6 +484,7 @@ public function store(Request $request)
                 'language' => $row['language'] ?? null,
                 'tuition_fee' => $row['tuition_fee'] ?? null,
                 'registration_fee_amount' => $row['registration_fee_amount'] ?? null,
+                'registration_fee_pay_later' => (bool) ($row['registration_fee_pay_later'] ?? false),
                 'csca_subject' => $row['csca_subject'] ?? null,
                 'sort_order' => $index,
             ];

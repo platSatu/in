@@ -95,6 +95,9 @@
         @if(session('success'))
             <div class="alert alert-success" style="border-radius:12px;">{{ session('success') }}</div>
         @endif
+        @if(session('status'))
+            <div class="alert alert-info" style="border-radius:12px;">{{ session('status') }}</div>
+        @endif
 
         <div class="card-box text-center">
             <div class="success-icon mx-auto"><i class="bi bi-check-lg"></i></div>
@@ -102,7 +105,15 @@
             <p class="text-muted mb-3">Your application number is</p>
             <div class="app-no">{{ $application->application_no }}</div>
 
-            @unless($registrationFeePaid)
+            {{-- Bayar di belakang (30 November 2026): Formulir & Dokumen sudah terbuka, fee ditagih tim di akhir. --}}
+            @if($application->isPayLater() && ! $registrationFeePaid && ! $application->registration_fee_due)
+                <div class="mt-4 p-3 text-start" style="background:#f3f8ff;border-radius:12px;">
+                    <div class="fw-bold mb-1">Registration Fee: paid later</div>
+                    <p class="mb-0 text-muted" style="font-size:14px;">{{ \App\Http\Controllers\StudentPortal\ApplicationPaymentController::PAY_LATER_MESSAGE }} You can fill in the application form and upload your documents now.</p>
+                </div>
+            @endif
+
+            @unless($registrationFeeOpen)
                 {{-- 12 November 2026: siswa yang keluar dari halaman bayar bisa langsung melanjutkan dari sini. --}}
                 <div class="mt-4 p-3 text-start" style="background:#fff7f8;border-radius:12px;">
                     <div class="fw-bold mb-1">One more step to go</div>
@@ -161,10 +172,18 @@
         @if($application->registration_fee_due && ! $application->isAwaitingUpgradePayment())
             {{-- Pelunasan DP 50% apply lebih dari 1 kampus (12 November 2026), ditagih oleh admin. --}}
             <div class="card-box">
+                @if($application->isPayLater() && ! $registrationFeePaid)
+                    {{-- Bayar di belakang (30 November 2026): tagihan pertama dari admin, dibayar penuh. --}}
+                    <h6 class="fw-bold mb-2">Pembayaran Registration Fee</h6>
+                    <p class="mb-3">Registration Fee untuk <strong>{{ optional($application->university)->name }}</strong>
+                        sebesar <strong>Rp {{ number_format($application->registration_fee_due, 0, ',', '.') }}</strong> sudah bisa dibayar.</p>
+                    <a href="{{ route('student-portal.applications.payment.show', [$application->id, \App\Models\ApplicationPayment::PURPOSE_REGISTRATION_FEE]) }}" class="btn btn-danger btn-sm">Bayar Registration Fee</a>
+                @else
                 <h6 class="fw-bold mb-2">Pelunasan Registration Fee</h6>
                 <p class="mb-3">Terima kasih sudah membayar DP. Sisa Registration Fee untuk <strong>{{ optional($application->university)->name }}</strong>
                     sebesar <strong>Rp {{ number_format($application->registration_fee_due, 0, ',', '.') }}</strong> sudah bisa dilunasi.</p>
                 <a href="{{ route('student-portal.applications.payment.show', [$application->id, \App\Models\ApplicationPayment::PURPOSE_REGISTRATION_FEE]) }}" class="btn btn-danger btn-sm">Bayar Pelunasan</a>
+                @endif
             </div>
         @endif
 

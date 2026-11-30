@@ -72,6 +72,8 @@ class UniversityApplication extends Model
         'registration_fee_amount',
         // Kekurangan Registration Fee setelah upgrade jurusan (lihat ApplicationAdminService::changeCourse()).
         'registration_fee_due',
+        // Snapshot switch "Bayar di belakang" dari Course (30 November 2026), lihat isPayLater().
+        'registration_fee_pay_later',
         'registration_fee_paid_at',
         'deposit_fee_china_amount',
         // Kwitansi pembayaran (jpg/png/pdf, opsional) diupload admin di card Payment (20 November 2026).
@@ -92,6 +94,7 @@ class UniversityApplication extends Model
         'intake_year' => 'integer',
         'registration_fee_amount' => 'integer',
         'registration_fee_due' => 'integer',
+        'registration_fee_pay_later' => 'boolean',
         'registration_fee_paid_at' => 'date',
         'deposit_fee_china_amount' => 'integer',
         'submitted_at' => 'datetime',
@@ -193,7 +196,39 @@ class UniversityApplication extends Model
             'language' => $profile->language,
             'intake' => $course->intake,
             'duration' => $course->duration,
+            // Bayar di muka / di belakang (30 November 2026) ikut di-snapshot, sama seperti nominal fee-nya.
+            'registration_fee_pay_later' => (bool) $course->registration_fee_pay_later,
         ];
+    }
+
+    /**
+     * Registration Fee "Bayar di belakang" (30 November 2026): tidak dibayar saat checkout & tidak punya batas
+     * bayar 1 jam. Formulir & Dokumen langsung terbuka; fee (penuh, tanpa DP) ditagih admin belakangan lewat
+     * registration_fee_due ("Tagih & kirim via WhatsApp"), sama dengan tagihan pelunasan.
+     */
+    public function isPayLater(): bool
+    {
+        return (bool) $this->registration_fee_pay_later;
+    }
+
+    /**
+     * Formulir & Dokumen boleh dibuka: bayar di belakang, atau Registration Fee sudah pernah dibayar.
+     * Satu sumber untuk gerbang ApplicationFormController/ApplicationDocumentController & halaman siswa.
+     */
+    public function registrationFeeOpen(): bool
+    {
+        return $this->isPayLater() || $this->payments()
+            ->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
+            ->where('status', ApplicationPayment::STATUS_PAID)
+            ->exists();
+    }
+
+    /** Padanan query dari registrationFeeOpen(). */
+    public function scopeRegistrationFeeOpen($query)
+    {
+        return $query->where(fn ($open) => $open->where('registration_fee_pay_later', true)
+            ->orWhereHas('payments', fn ($payment) => $payment->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
+                ->where('status', ApplicationPayment::STATUS_PAID)));
     }
 
     /**
@@ -206,7 +241,16 @@ class UniversityApplication extends Model
             return (int) $this->registration_fee_due;
         }
 
-        $multiCampus = static::where('student_id', $this->student_id)->where('status', '!=', self::STATUS_CANCELLED)->count() > 1;
+        // Bayar di belakang (30 November 2026): selalu penuh, tanpa DP.
+        if ($this->isPayLater()) {
+            return (int) $this->registration_fee_amount;
+        }
+
+        // DP 50% hanya kalau SEMUA kampus aktif bayar di muka (30 November 2026): ada 1 kampus bayar di belakang
+        // = dianggap apply 1 kampus, kampus ini dibayar penuh.
+        $siblings = static::where('student_id', $this->student_id)->where('status', '!=', self::STATUS_CANCELLED);
+        $multiCampus = (clone $siblings)->count() > 1
+            && ! (clone $siblings)->where('registration_fee_pay_later', true)->exists();
 
         return $multiCampus ? (int) ceil($this->registration_fee_amount / 2) : (int) $this->registration_fee_amount;
     }
@@ -226,13 +270,15 @@ class UniversityApplication extends Model
      */
     public function registrationBundle(): Collection
     {
-        if ($this->registration_fee_due) {
+        // Bayar di belakang (30 November 2026) selalu ditagih sendiri, tidak pernah ikut transaksi kampus lain.
+        if ($this->registration_fee_due || $this->isPayLater()) {
             return collect([$this]);
         }
 
         return static::with('university')
             ->where('student_id', $this->student_id)
             ->where('status', '!=', self::STATUS_CANCELLED)
+            ->where('registration_fee_pay_later', false)
             ->whereNull('registration_fee_due')
             ->whereDoesntHave('payments', fn ($query) => $query->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
                 ->where('status', ApplicationPayment::STATUS_PAID))

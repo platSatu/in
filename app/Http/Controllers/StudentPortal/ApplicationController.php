@@ -84,6 +84,8 @@ class ApplicationController extends Controller
             'certificates' => $certificates,
             'departureFeePaid' => $departureFeePaid,
             'registrationFeePaid' => $registrationFeePaid,
+            // Formulir & Dokumen terbuka: sudah bayar, atau bayar di belakang (30 November 2026).
+            'registrationFeeOpen' => $registrationFeePaid || $application->isPayLater(),
         ]);
     }
 }

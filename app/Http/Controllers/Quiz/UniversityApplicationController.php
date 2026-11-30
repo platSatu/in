@@ -178,9 +178,8 @@ class UniversityApplicationController extends Controller
         // ikut dipakai di sini (sama dengan halaman Upload Dokumen siswa), supaya admin tidak melihat kosong
         // hanya karena siswa belum membuka halaman dokumen kampus ini. Baru setelah Registration Fee masuk,
         // sama seperti di depan (dokumen terbuka setelah bayar).
-        if (! $application->isCancelled() && $application->payments()
-            ->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
-            ->where('status', ApplicationPayment::STATUS_PAID)->exists()) {
+        // Bayar di belakang (30 November 2026) ikut terbuka tanpa bayar, lihat UniversityApplication::registrationFeeOpen().
+        if (! $application->isCancelled() && $application->registrationFeeOpen()) {
             $application->fillDocumentsFromSiblings();
         }
 
@@ -258,8 +257,8 @@ class UniversityApplicationController extends Controller
     {
         return $query->where('status', '!=', UniversityApplication::STATUS_CANCELLED)
             ->whereNotNull('registration_fee_amount')
-            ->whereHas('payments', fn ($payment) => $payment->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
-                ->where('status', ApplicationPayment::STATUS_PAID))
+            // Sudah bayar sebagian, atau bayar di belakang yang belum lunas (30 November 2026).
+            ->registrationFeeOpen()
             ->whereRaw('registration_fee_amount > (select coalesce(sum(amount), 0) from application_payments where application_payments.application_id = university_applications.id and purpose = ? and status = ?)', [
                 ApplicationPayment::PURPOSE_REGISTRATION_FEE,
                 ApplicationPayment::STATUS_PAID,
@@ -294,18 +293,22 @@ class UniversityApplicationController extends Controller
                     'application' => $item,
                     'current' => $item->is($application),
                     // Kurang bayar karena upgrade jurusan dibedakan dari DP 50% apply beberapa kampus (23 November 2026).
-                    'fee' => ! $item->fee_paid ? 'Belum bayar' : ($item->registrationFeeRemaining() > 0 ? ($item->isAwaitingUpgradePayment() ? 'Kurang bayar (upgrade)' : 'DP 50%') : 'Lunas'),
+                    // Bayar di belakang yang belum dibayar sama sekali (30 November 2026): ditagih admin di akhir.
+                    'fee' => ! $item->fee_paid
+                        ? ($item->isPayLater() ? 'Bayar di belakang' : 'Belum bayar')
+                        : ($item->registrationFeeRemaining() > 0 ? ($item->isAwaitingUpgradePayment() ? 'Kurang bayar (upgrade)' : 'DP 50%') : 'Lunas'),
                     'documents' => $types->filter(fn ($type) => $uploaded->contains($type->id))->count().'/'.$types->count(),
                     'missing' => $types->filter(fn ($type) => $type->is_required && ! $uploaded->contains($type->id))->pluck('label')->values(),
                     // Sisa Registration Fee setelah DP & tagihan pelunasan yang sedang aktif (18 November 2026).
-                    'remaining' => $item->fee_paid ? $item->registrationFeeRemaining() : 0,
+                    // Bayar di belakang: seluruh fee adalah sisa yang bisa ditagih (30 November 2026).
+                    'remaining' => $item->fee_paid || $item->isPayLater() ? $item->registrationFeeRemaining() : 0,
                     // Rincian biaya per kampus (18 November 2026): total fee, yang sudah dibayar (lewat apa & kapan),
                     // dan yang ditagih sekarang (DP 50% kalau lebih dari 1 kampus aktif, sama dengan depan).
                     'fee_amount' => (int) $item->registration_fee_amount,
                     'paid_amount' => (int) $item->payments->sum('amount'),
                     'paid_via' => $item->payments->map(fn ($payment) => ($payment->gateway === 'manual' ? 'Transfer manual' : ucfirst((string) $payment->gateway))
                         .' '.optional($payment->paid_at)->translatedFormat('d M Y'))->unique()->implode(', '),
-                    'charge_now' => $item->fee_paid ? 0 : $item->registrationFeeToCharge(),
+                    'charge_now' => $item->fee_paid || $item->isPayLater() ? 0 : $item->registrationFeeToCharge(),
                     'pay_url' => route('student-portal.applications.payment.show', [$item->id, ApplicationPayment::PURPOSE_REGISTRATION_FEE]),
                     'due' => (int) $item->registration_fee_due,
                     'change_blocked' => $admin->changeBlockedReason($item),
@@ -388,14 +391,30 @@ class UniversityApplicationController extends Controller
 
         $name = trim(($application->student->first_name ?? '') . ' ' . ($application->student->last_name ?? '')) ?: 'Calon Mahasiswa';
 
-        $intro = $application->isAwaitingUpgradePayment()
-            ? 'Aplikasi kamu untuk *' . optional($application->university)->name . ' - ' . $application->major_label . "* ({$application->application_no}) masih ada kekurangan Registration Fee setelah perubahan jurusan.\n"
-            : 'Terima kasih sudah membayar DP Registration Fee untuk *' . optional($application->university)->name . ' - ' . $application->major_label . "* ({$application->application_no}).\n";
+        $campus = '*' . optional($application->university)->name . ' - ' . $application->major_label . "* ({$application->application_no})";
+        $payLink = route('student-portal.applications.payment.show', [$application->id, ApplicationPayment::PURPOSE_REGISTRATION_FEE]);
 
-        $result = (new WhatsappMessenger())->send($phone, "Halo {$name},\n\n"
-            . $intro
-            . 'Sisa Registration Fee sebesar *Rp ' . number_format($amount, 0, ',', '.') . "* sudah bisa dilunasi lewat link berikut (login dengan akun kamu):\n"
-            . route('student-portal.applications.payment.show', [$application->id, ApplicationPayment::PURPOSE_REGISTRATION_FEE]));
+        // Bayar di belakang yang belum dibayar sama sekali (30 November 2026): tagihan pertama, bukan pelunasan DP.
+        $firstPayLaterInvoice = $application->isPayLater() && ! $application->payments()
+            ->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
+            ->where('status', ApplicationPayment::STATUS_PAID)->exists();
+
+        if ($firstPayLaterInvoice) {
+            $message = "Halo {$name},\n\n"
+                . "Registration Fee untuk aplikasi kamu di {$campus} sebesar *Rp " . number_format($amount, 0, ',', '.') . "* sudah bisa dibayar lewat link berikut (login dengan akun kamu):\n"
+                . $payLink;
+        } else {
+            $intro = $application->isAwaitingUpgradePayment()
+                ? "Aplikasi kamu untuk {$campus} masih ada kekurangan Registration Fee setelah perubahan jurusan.\n"
+                : "Terima kasih sudah membayar DP Registration Fee untuk {$campus}.\n";
+
+            $message = "Halo {$name},\n\n"
+                . $intro
+                . 'Sisa Registration Fee sebesar *Rp ' . number_format($amount, 0, ',', '.') . "* sudah bisa dilunasi lewat link berikut (login dengan akun kamu):\n"
+                . $payLink;
+        }
+
+        $result = (new WhatsappMessenger())->send($phone, $message);
 
         return $result === false
             ? [false, 'WhatsApp gagal terkirim (cek pengaturan WhatsApp Gateway). Kirim link pembayarannya manual.']

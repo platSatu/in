@@ -140,6 +140,8 @@ class ApplyController extends Controller
             'courseRegistrationFeeAmount' => $courseRegistrationFeeAmount,
             // Jurusan yang dikunci tapi Registration Fee-nya belum diatur admin: tombol Apply dimatikan + notifikasi.
             'lockedCourseFeeMissing' => $lockedCourse && (int) $lockedCourse->registration_fee_amount <= 0,
+            // Registration Fee jurusan ini dibayar di belakang (30 November 2026): tampilkan keterangannya.
+            'lockedCoursePayLater' => (bool) optional($lockedCourse)->registration_fee_pay_later,
             'feeMissingMessage' => self::FEE_MISSING_MESSAGE,
             'remainingSlots' => $this->remainingSlots($student),
             'defaultWhatsapp' => $student->handphone ?? $user->handphone ?? '',
@@ -277,19 +279,21 @@ class ApplyController extends Controller
 
         // Aplikasi aktif yang belum dibayar (masih dalam batas 1 jam): ikut ditagih sekaligus saat checkout
         // (lihat ApplicationPaymentController::payingApplications), jadi ikut ditampilkan & dijumlahkan di sini.
-        $unpaid = $student
-            ? UniversityApplication::with('university')->where('student_id', $student->id)->active()
-                ->whereNull('registration_fee_due')
-                ->whereDoesntHave('payments', fn ($query) => $query->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
-                    ->where('status', ApplicationPayment::STATUS_PAID))
-                ->latest('submitted_at')->get()
-            : collect();
+        $unpaid = $student ? $this->unpaidApplications($student)->get() : collect();
+
+        // Bayar di belakang (30 November 2026): ada 1 kampus bayar di belakang (di daftar atau aplikasi yang sudah ada)
+        // = tidak ada DP, dibayar penuh seperti apply 1 kampus. Sama dengan UniversityApplication::registrationFeeToCharge().
+        $anyPayLater = $items->contains(fn (array $item) => (bool) $item['course']->registration_fee_pay_later)
+            || ($student && $student->applications()->where('status', '!=', UniversityApplication::STATUS_CANCELLED)
+                ->where('registration_fee_pay_later', true)->exists());
 
         return view('student-portal.apply.cart', [
             'items' => $items,
             'unpaid' => $unpaid,
-            // Lebih dari 1 kampus (termasuk yang sudah pernah diajukan): tiap kampus cukup DP 50%.
-            'isDeposit' => $items->count() + $otherApplications > 1,
+            // Lebih dari 1 kampus (termasuk yang sudah pernah diajukan): tiap kampus cukup DP 50%, kecuali ada yang bayar di belakang.
+            'isDeposit' => ! $anyPayLater && $items->count() + $otherApplications > 1,
+            // Ada kampus yang dibayar saat checkout (bukan semuanya bayar di belakang).
+            'hasPayNow' => $items->contains(fn (array $item) => ! $item['course']->registration_fee_pay_later),
             // Sisa slot (26 November 2026): batas 2 kampus dihitung bersama aplikasi yang masih aktif.
             'max' => $slots,
             'limit' => self::CART_MAX,
@@ -366,8 +370,14 @@ class ApplyController extends Controller
                     'status' => UniversityApplication::STATUS_SUBMITTED,
                     'submitted_at' => now(),
                     // Bayar dalam 1 jam, kalau tidak dibatalkan otomatis (UniversityApplication::cancelOverdue).
-                    'payment_deadline_at' => now()->addMinutes(UniversityApplication::PAYMENT_WINDOW_MINUTES),
-                ]));
+                    // Bayar di belakang (30 November 2026): tanpa batas bayar, ditagih admin di akhir.
+                    'payment_deadline_at' => $item['course']->registration_fee_pay_later
+                        ? null
+                        : now()->addMinutes(UniversityApplication::PAYMENT_WINDOW_MINUTES),
+                ] + ($item['course']->registration_fee_pay_later
+                    // Formulir & Dokumen langsung terbuka, jadi statusnya sama dengan yang sudah bayar (lihat FormPaymentController::openApplicationAfterPayment).
+                    ? ['admission_status' => UniversityApplication::ADMISSION_STATUS_UNDER_REVIEW]
+                    : [])));
         });
 
         if ($applications === null) {
@@ -380,10 +390,35 @@ class ApplyController extends Controller
 
         session()->forget(self::CART);
 
+        $created = 'Your application'.($applications->count() > 1 ? 's have' : ' has').' been created: '.$applications->pluck('application_no')->implode(', ').'.';
+        $payNow = $applications->first(fn (UniversityApplication $application) => ! $application->isPayLater());
+
+        // Semua kampus baru bayar di belakang (30 November 2026): kalau masih ada aplikasi lama yang menunggu bayar
+        // (tampil di daftar "Waiting for payment"), lanjut ke pembayarannya; kalau tidak ada, ke ringkasan aplikasi.
+        $payNow ??= $this->unpaidApplications($student)->first();
+
+        if (! $payNow) {
+            return redirect()->route('student-portal.applications.show', $applications->first()->id)->with('success', $created);
+        }
+
         // Registration Fee dulu (Formulir & Dokumen terbuka setelah lunas, lihat ApplicationDocumentController).
         return redirect()
-            ->route('student-portal.applications.payment.show', [$applications->first()->id, ApplicationPayment::PURPOSE_REGISTRATION_FEE])
-            ->with('success', 'Your application'.($applications->count() > 1 ? 's have' : ' has').' been created: '.$applications->pluck('application_no')->implode(', ').'.');
+            ->route('student-portal.applications.payment.show', [$payNow->id, ApplicationPayment::PURPOSE_REGISTRATION_FEE])
+            ->with('success', $created);
+    }
+
+    /**
+     * Aplikasi aktif yang belum dibayar sama sekali (masih dalam batas 1 jam): ikut ditagih sekaligus saat checkout.
+     * Bayar di belakang (30 November 2026) tidak termasuk -- ditagih admin di akhir.
+     */
+    private function unpaidApplications(Student $student)
+    {
+        return UniversityApplication::with('university')->where('student_id', $student->id)->active()
+            ->where('registration_fee_pay_later', false)
+            ->whereNull('registration_fee_due')
+            ->whereDoesntHave('payments', fn ($query) => $query->where('purpose', ApplicationPayment::PURPOSE_REGISTRATION_FEE)
+                ->where('status', ApplicationPayment::STATUS_PAID))
+            ->latest('submitted_at');
     }
 
     /** Isi cart yang masih valid (jurusan & program aktif), lengkap dengan kampusnya. */

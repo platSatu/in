@@ -41,6 +41,8 @@ use Throwable;
  */
 class ApplicationPaymentController extends Controller
 {
+    public const PAY_LATER_MESSAGE = 'The Registration Fee for this university is paid later. Our team will send you the payment link when it is due.';
+
     public const EXPIRED_MESSAGE = 'The 1-hour payment time for this application has passed, so it was cancelled automatically. You can apply again whenever you are ready.';
 
     private const PURPOSES = [
@@ -68,6 +70,13 @@ class ApplicationPaymentController extends Controller
                     : 'student-portal.applications.show',
                 $application->id
             );
+        }
+
+        // Bayar di belakang (30 November 2026): belum bisa dibayar sebelum admin menagih (registration_fee_due).
+        if ($this->awaitingPayLaterInvoice($application, $purpose)) {
+            return redirect()
+                ->route('student-portal.applications.show', $application->id)
+                ->with('status', self::PAY_LATER_MESSAGE);
         }
 
         // FASE 5: Departure Fee (Step 4) SEKARANG mensyaratkan aplikasi sudah
@@ -112,7 +121,10 @@ class ApplicationPaymentController extends Controller
             'application' => $application,
             'purpose' => $purpose,
             'purposeLabel' => $purpose === ApplicationPayment::PURPOSE_REGISTRATION_FEE
-                ? ($application->registration_fee_due ? ($application->isAwaitingUpgradePayment() ? 'Kekurangan Registration Fee' : 'Pelunasan Registration Fee') : 'Registration Fee')
+                // Bayar di belakang yang belum pernah dibayar (30 November 2026): tagihan pertama, bukan pelunasan.
+                ? ($application->registration_fee_due && ! ($application->isPayLater() && $application->registrationFeeRemaining() >= (int) $application->registration_fee_amount)
+                    ? ($application->isAwaitingUpgradePayment() ? 'Kekurangan Registration Fee' : 'Pelunasan Registration Fee')
+                    : 'Registration Fee')
                 : 'Departure Fee',
             'amount' => $amount,
             'bundle' => $bundle,
@@ -139,6 +151,11 @@ class ApplicationPaymentController extends Controller
             return response()->json([
                 'message' => 'Departure Fee belum bisa dibayar. Aplikasi Anda harus berstatus "Accepted" terlebih dahulu.',
             ], 422);
+        }
+
+        // Bayar di belakang (30 November 2026): transaksi baru bisa dibuat setelah admin menagih.
+        if ($this->awaitingPayLaterInvoice($application, $validated['purpose'])) {
+            return response()->json(['message' => self::PAY_LATER_MESSAGE], 422);
         }
 
         $bundle = $this->payingApplications($application, $validated['purpose']);
@@ -329,6 +346,14 @@ class ApplicationPaymentController extends Controller
         return collect([$application])
             ->merge($application->registrationBundle()->reject(fn ($item) => $item->is($application)))
             ->take(ApplyController::CART_MAX);
+    }
+
+    /** Registration Fee bayar di belakang yang belum ditagih admin: belum ada yang bisa dibayar siswa. */
+    private function awaitingPayLaterInvoice(UniversityApplication $application, string $purpose): bool
+    {
+        return $purpose === ApplicationPayment::PURPOSE_REGISTRATION_FEE
+            && $application->isPayLater()
+            && ! $application->registration_fee_due;
     }
 
     private function amountFor(UniversityApplication $application, string $purpose): int

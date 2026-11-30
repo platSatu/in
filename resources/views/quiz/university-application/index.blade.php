@@ -143,22 +143,31 @@
                                         <span class="badge badge-info text-capitalize">{{ str_replace('_', ' ', $item->status) }}</span>
                                     </td>
                                     <td class="text-nowrap" style="font-size:12px;">
-                                        @php $feeRemaining = $item->fee_paid && $item->registration_fee_amount ? max(0, (int) $item->registration_fee_amount - (int) $item->fee_paid_amount) : 0; @endphp
-                                        @if ($item->fee_paid && $feeRemaining > 0)
+                                        @php
+                                            // Bayar di belakang yang belum dibayar (30 November 2026): seluruh fee ditagih lewat tombol yang sama dengan DP.
+                                            $payLater = $item->isPayLater() && ! $item->fee_paid;
+                                            $feeRemaining = ($item->fee_paid || $payLater) && $item->registration_fee_amount ? max(0, (int) $item->registration_fee_amount - (int) $item->fee_paid_amount) : 0;
+                                        @endphp
+                                        @if (($item->fee_paid || $payLater) && $feeRemaining > 0)
                                             {{-- DP 50% (18 November 2026): sisa & tombol tagih via WhatsApp, sama dengan di halaman detail. --}}
-                                            <span class="badge badge-warning">DP</span>
-                                            <div class="mt-1">Sisa <strong>Rp {{ number_format($feeRemaining, 0, ',', '.') }}</strong></div>
+                                            @if ($payLater)
+                                                <span class="badge badge-info">Bayar di belakang</span>
+                                                <div class="mt-1">Fee <strong>Rp {{ number_format($feeRemaining, 0, ',', '.') }}</strong></div>
+                                            @else
+                                                <span class="badge badge-warning">DP</span>
+                                                <div class="mt-1">Sisa <strong>Rp {{ number_format($feeRemaining, 0, ',', '.') }}</strong></div>
+                                            @endif
                                             @if ($canEdit && $item->status !== \App\Models\UniversityApplication::STATUS_CANCELLED && ! $item->isAwaitingUpgradePayment())
                                                 <form method="POST" action="{{ route('quiz.university-application.fees.update', $item->id) }}" class="mt-1">
                                                     @csrf
                                                     @if ($item->registration_fee_due)
                                                         <div class="text-muted">Tagihan aktif</div>
                                                         <button type="submit" name="balance" value="remind" class="btn btn-success btn-sm py-0 px-2 mt-1" style="font-size:11px;"
-                                                            onclick="return confirm('Kirim ulang link pelunasan ke WhatsApp siswa?')"><i class="bi bi-whatsapp"></i> Kirim ulang</button>
+                                                            onclick="return confirm('Kirim ulang link pembayaran ke WhatsApp siswa?')"><i class="bi bi-whatsapp"></i> Kirim ulang</button>
                                                     @else
                                                         <input type="hidden" name="notify_wa" value="1">
                                                         <button type="submit" name="balance" value="send" class="btn btn-success btn-sm py-0 px-2" style="font-size:11px;"
-                                                            onclick="return confirm('Tagih sisa Rp {{ number_format($feeRemaining, 0, ',', '.') }} dan kirim link bayarnya ke WhatsApp siswa?')"><i class="bi bi-whatsapp"></i> Tagih via WA</button>
+                                                            onclick="return confirm('Tagih {{ $payLater ? '' : 'sisa ' }}Rp {{ number_format($feeRemaining, 0, ',', '.') }} dan kirim link bayarnya ke WhatsApp siswa?')"><i class="bi bi-whatsapp"></i> Tagih via WA</button>
                                                     @endif
                                                 </form>
                                             @endif

@@ -109,7 +109,7 @@
                             <div class="d-flex flex-wrap gap-3 mt-2" style="font-size:13.5px;">
                                 <div>
                                     <span class="text-muted">Registration Fee:</span>
-                                    <span @class(['badge', 'badge-success' => $item['fee'] === 'Lunas', 'badge-warning' => in_array($item['fee'], ['DP 50%', 'Kurang bayar (upgrade)'], true), 'badge-secondary' => $item['fee'] === 'Belum bayar'])>{{ $item['fee'] }}</span>
+                                    <span @class(['badge', 'badge-success' => $item['fee'] === 'Lunas', 'badge-warning' => in_array($item['fee'], ['DP 50%', 'Kurang bayar (upgrade)'], true), 'badge-secondary' => $item['fee'] === 'Belum bayar', 'badge-info' => $item['fee'] === 'Bayar di belakang'])>{{ $item['fee'] }}</span>
                                 </div>
                                 <div>
                                     <span class="text-muted">Dokumen:</span>
@@ -146,6 +146,9 @@
                                                 <span class="text-muted">Apply 1 kampus, dibayar penuh:</span> <strong>{{ $rp($item['charge_now']) }}</strong>.
                                             @endif
                                         </div>
+                                    @elseif (! $campusApp->isCancelled() && $item['paid_amount'] === 0 && $campusApp->isPayLater())
+                                        {{-- Bayar di belakang (30 November 2026). --}}
+                                        <div class="mt-1"><span class="text-muted">Bayar di belakang:</span> ditagih admin di akhir, dibayar penuh <strong>{{ $rp($item['fee_amount']) }}</strong> (tanpa DP).</div>
                                     @elseif ($item['remaining'] === 0 && $item['paid_amount'] >= $item['fee_amount'])
                                         <div class="mt-1 text-success"><i class="bi bi-check-circle"></i> Registration Fee kampus ini sudah lunas.</div>
                                     @endif
@@ -170,10 +173,11 @@
                                         <button type="submit" name="balance" value="remind" class="btn btn-success btn-sm ms-auto"
                                             onclick="return confirm('Kirim ulang link pelunasan ke WhatsApp siswa?')"><i class="bi bi-whatsapp"></i> Kirim ulang via WhatsApp</button>
                                     @else
-                                        <span>Sisa Registration Fee <strong>Rp {{ number_format($item['remaining'], 0, ',', '.') }}</strong> belum ditagih.</span>
+                                        @php $firstPayLater = $campusApp->isPayLater() && $item['paid_amount'] === 0; @endphp
+                                        <span>{{ $firstPayLater ? 'Registration Fee (bayar di belakang)' : 'Sisa Registration Fee' }} <strong>Rp {{ number_format($item['remaining'], 0, ',', '.') }}</strong> belum ditagih.</span>
                                         <input type="hidden" name="notify_wa" value="1">
                                         <button type="submit" name="balance" value="send" class="btn btn-success btn-sm ms-auto"
-                                            onclick="return confirm('Tagih sisa Rp {{ number_format($item['remaining'], 0, ',', '.') }} dan kirim link bayarnya ke WhatsApp siswa?')"><i class="bi bi-whatsapp"></i> Tagih &amp; kirim via WhatsApp</button>
+                                            onclick="return confirm('Tagih {{ $firstPayLater ? '' : 'sisa ' }}Rp {{ number_format($item['remaining'], 0, ',', '.') }} dan kirim link bayarnya ke WhatsApp siswa?')"><i class="bi bi-whatsapp"></i> Tagih &amp; kirim via WhatsApp</button>
                                     @endif
                                 </form>
                             @endif
@@ -462,12 +466,14 @@
                     {{-- Pelunasan DP 50% apply lebih dari 1 kampus (12 November 2026): admin yang mengirim atau membatalkan tagihan. --}}
                     @php
                         $feePaid = $payments->contains(fn ($payment) => $payment->isPaid() && $payment->purpose === 'registration_fee');
-                        $remaining = $feePaid ? $application->registrationFeeRemaining() : 0;
+                        // Bayar di belakang yang belum dibayar (30 November 2026): seluruh fee ditagih lewat tombol yang sama.
+                        $payLaterUnpaid = $application->isPayLater() && ! $feePaid;
+                        $remaining = $feePaid || $payLaterUnpaid ? $application->registrationFeeRemaining() : 0;
                     @endphp
                     {{-- Juga untuk kekurangan setelah upgrade jurusan (23 November 2026): kirim link via WhatsApp, tanpa tombol Batalkan. --}}
-                    @if ($canEdit && $feePaid && ! $application->isCancelled() && ($application->registration_fee_due || (! $application->isAwaitingUpgradePayment() && $remaining > 0)))
+                    @if ($canEdit && ($feePaid || $payLaterUnpaid) && ! $application->isCancelled() && ($application->registration_fee_due || (! $application->isAwaitingUpgradePayment() && $remaining > 0)))
                         <div class="col-md-6">
-                            <label class="form-label" style="font-size:13px;">Pelunasan Registration Fee</label>
+                            <label class="form-label" style="font-size:13px;">{{ $payLaterUnpaid ? 'Registration Fee (Bayar di Belakang)' : 'Pelunasan Registration Fee' }}</label>
                             <form method="POST" action="{{ route('quiz.university-application.fees.update', $application->id) }}" class="border rounded p-2">
                                 @csrf
                                 @if ($application->registration_fee_due)
@@ -487,9 +493,15 @@
                                         @endunless
                                     </div>
                                 @else
+                                    @if ($payLaterUnpaid)
+                                        <div style="font-size:13px;">Bayar di belakang, belum ditagih. Fee <strong>Rp {{ number_format($remaining, 0, ',', '.') }}</strong>.</div>
+                                        <button type="submit" name="balance" value="send" class="btn btn-primary btn-sm mt-2"
+                                            onclick="return confirm('Aktifkan tagihan Registration Fee Rp {{ number_format($remaining, 0, ',', '.') }}?')">Tagih Registration Fee</button>
+                                    @else
                                     <div style="font-size:13px;">Sudah dibayar sebagian (DP). Sisa <strong>Rp {{ number_format($remaining, 0, ',', '.') }}</strong>.</div>
                                     <button type="submit" name="balance" value="send" class="btn btn-primary btn-sm mt-2"
                                         onclick="return confirm('Aktifkan tagihan pelunasan Rp {{ number_format($remaining, 0, ',', '.') }}?')">Tagih Pelunasan</button>
+                                    @endif
                                 @endif
                             </form>
                         </div>
@@ -497,7 +509,8 @@
 
                     {{-- Link bayar Registration Fee pertama (18 November 2026), untuk aplikasi yang didaftarkan admin:
                          halaman bayar portal siswa (semua kampus yang belum dibayar sekali bayar). Siswa wajib punya akun. --}}
-                    @php $firstFeeLink = ! $feePaid && ! $application->isCancelled() && optional($application->student)->user_id ? app(\App\Services\InaStudy\ManualApplicationRegistrar::class)->paymentLink($application) : null; @endphp
+                    {{-- Bayar di belakang (30 November 2026) ditagih lewat blok di atas, bukan link bayar pertama ini. --}}
+                    @php $firstFeeLink = ! $feePaid && ! $payLaterUnpaid && ! $application->isCancelled() && optional($application->student)->user_id ? app(\App\Services\InaStudy\ManualApplicationRegistrar::class)->paymentLink($application) : null; @endphp
                     @if ($canEdit && $firstFeeLink && $firstFeeLink['amount'] > 0)
                         @php
                             $firstWaNumber = preg_replace('/^0/', '62', preg_replace('/\D/', '', (string) $application->whatsapp));
