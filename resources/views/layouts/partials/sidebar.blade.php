@@ -32,11 +32,11 @@
                     @endphp
                     <a href="{{ route('dashboard') }}">
                         <img src="{{ asset('frontend/img/Logo-icon.png') }}?v={{ $logoVersion }}" class="sidebar-logo"
-                            alt="InaStudy New Logo">
+                            alt="InaGroup Logo">
                     </a>
                 </div>
                 <div class="nav-item theme-text">
-                    <a href="{{ route('dashboard') }}" class="nav-link"> INASTUDY </a>
+                    <a href="{{ route('dashboard') }}" class="nav-link"> INAGROUP </a>
                 </div>
             </div>
             <div class="nav-item sidebar-toggle">
