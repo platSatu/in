@@ -67,6 +67,13 @@ class ClassSessionWorkflowService
     public const BOOKING_DAYS_AHEAD = 30;
 
     /**
+     * Toleransi terlambat (1 Desember 2026): jam kelas yang sudah dimulai masih bisa dipilih selama belum lewat
+     * sekian menit dari jam mulainya (kelas 19:00 masih muncul sampai 19:59, jam 20:00 sudah tidak).
+     * Alur lain tidak berubah: credit tetap sesuai yang diajukan, kuota & bentrok tetap dicek.
+     */
+    public const LATE_TOLERANCE_MINUTES = 60;
+
+    /**
      * Siswa mengajukan pemakaian credit untuk kelas di jam yang ia pilih.
      * BELUM memotong credit sama sekali -- baru status 'menunggu_guru'.
      *
@@ -286,7 +293,7 @@ class ClassSessionWorkflowService
             $samePackageAndLength = $first->course_package_id === $package->id
                 && (int) round($start->diffInMinutes($end)) === $minutes;
 
-            if ($samePackageAndLength && $start->isFuture() && $students->count() < $package->seatsPerClass() && $studentIsFree($start, $end)) {
+            if ($samePackageAndLength && $this->stillBookable($start) && $students->count() < $package->seatsPerClass() && $studentIsFree($start, $end)) {
                 $options['join'][] = [
                     'start' => $start->format('Y-m-d H:i'),
                     'label' => $start->format('H:i').' - '.$end->format('H:i'),
@@ -308,7 +315,7 @@ class ClassSessionWorkflowService
             for ($start = $open->copy(); $start->copy()->addMinutes($minutes)->lte($close); $start->addMinutes(self::START_STEP_MINUTES)) {
                 $end = $start->copy()->addMinutes($minutes);
 
-                if ($start->isFuture() && $teacherIsFree($start, $end) && $studentIsFree($start, $end)) {
+                if ($this->stillBookable($start) && $teacherIsFree($start, $end) && $studentIsFree($start, $end)) {
                     $options['new'][] = ['start' => $start->format('Y-m-d H:i'), 'label' => $start->format('H:i').' - '.$end->format('H:i')];
                 }
             }
@@ -363,6 +370,12 @@ class ClassSessionWorkflowService
         return ClassSession::whereIn('status', ClassSession::ACTIVE_STATUSES)
             ->whereNotNull('class_start_at')
             ->whereBetween('class_start_at', [$date->copy()->startOfDay(), $date->copy()->endOfDay()]);
+    }
+
+    /** Jam mulai yang masih bisa dipilih: belum dimulai, atau baru dimulai kurang dari LATE_TOLERANCE_MINUTES. */
+    private function stillBookable(Carbon $start): bool
+    {
+        return $start->gt(now()->subMinutes(self::LATE_TOLERANCE_MINUTES));
     }
 
     private function overlaps(Carbon $start, Carbon $end, ?Carbon $otherStart, ?Carbon $otherEnd): bool
