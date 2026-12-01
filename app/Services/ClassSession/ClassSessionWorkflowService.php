@@ -287,15 +287,18 @@ class ClassSessionWorkflowService
             $start = $first->class_start_at;
             $end = $first->class_end_at;
 
-            $samePackageAndLength = $first->course_package_id === $package->id
+            // Kelas yang sama (1 Desember 2026): paket dengan Type/Class/Level/cabang yang sama boleh bertemu walau
+            // Duration-nya beda; kuota mengikuti paket kelas yang sudah ada. Credit tetap dari paket siswa sendiri.
+            $classPackage = $first->coursePackage ?? $package;
+            $samePackageAndLength = $classPackage->classGroupKey() === $package->classGroupKey()
                 && (int) round($start->diffInMinutes($end)) === $minutes;
 
-            if ($samePackageAndLength && $students->count() < $package->seatsPerClass() && $studentIsFree($start, $end)) {
+            if ($samePackageAndLength && $students->count() < $classPackage->seatsPerClass() && $studentIsFree($start, $end)) {
                 $options['join'][] = [
                     'start' => $start->format('Y-m-d H:i'),
                     'label' => $start->format('H:i').' - '.$end->format('H:i'),
                     'filled' => $students->count(),
-                    'quota' => $package->seatsPerClass(),
+                    'quota' => $classPackage->seatsPerClass(),
                 ];
             }
         }
@@ -364,7 +367,8 @@ class ClassSessionWorkflowService
     /** Pengajuan yang masih memegang kursi kelas pada tanggal itu. */
     private function activeSessionsOn(Carbon $date)
     {
-        return ClassSession::whereIn('status', ClassSession::ACTIVE_STATUSES)
+        return ClassSession::with('coursePackage')
+            ->whereIn('status', ClassSession::ACTIVE_STATUSES)
             ->whereNotNull('class_start_at')
             ->whereBetween('class_start_at', [$date->copy()->startOfDay(), $date->copy()->endOfDay()]);
     }

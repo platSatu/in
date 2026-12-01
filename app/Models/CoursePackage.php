@@ -58,6 +58,20 @@ class CoursePackage extends Model
     }
 
     /**
+     * Kelompok kelas (1 Desember 2026): paket dengan Course Type, Course Class, Course Level & cabang yang sama
+     * belajar di kelas yang sama walau Duration-nya beda (mis. paket 3 bulan & 5 bulan bertemu di jam yang sama).
+     * Paket yang Type/Class/Level-nya belum diisi tetap jadi kelasnya sendiri (aturan lama: per paket).
+     */
+    public function classGroupKey(): string
+    {
+        if (! $this->course_type_id || ! $this->course_class_id || ! $this->course_level_id) {
+            return 'package:'.$this->id;
+        }
+
+        return implode('|', [$this->course_type_id, $this->course_class_id, $this->course_level_id, $this->branch_id ?? '-']);
+    }
+
+    /**
      * FIX (16 September 2026, permintaan user): package "lagi promo" kalau
      * promo_price diisi DAN lebih kecil dari price aslinya (dijaga juga di
      * CoursePackageController lewat rule 'lt:price', ini jaring pengaman

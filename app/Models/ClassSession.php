@@ -71,6 +71,9 @@ class ClassSession extends Model
      * Siswa yang memilih pengajar, paket, dan jam mulai yang sama belajar di
      * KELAS YANG SAMA. Kunci ini dipakai untuk menghitung kuota terisi dan
      * jam mengajar (7 siswa di kelas 1 jam = pengajar tetap 1 jam).
+     *
+     * 1 Desember 2026: "paket yang sama" = kelompok kelas paketnya (CoursePackage::classGroupKey), jadi paket
+     * 3 bulan & 5 bulan dengan Type/Class/Level/cabang yang sama dihitung satu kelas -- honor pengajar tidak dobel.
      */
     public function classKey(): string
     {
@@ -78,7 +81,9 @@ class ClassSession extends Model
             return 'session:'.$this->id; // data lama: 1 pengajuan = 1 kelas
         }
 
-        return $this->teacher_user_id.'|'.$this->course_package_id.'|'.$this->class_start_at->format('Y-m-d H:i');
+        $group = $this->coursePackage?->classGroupKey() ?? 'package:'.$this->course_package_id;
+
+        return $this->teacher_user_id.'|'.$group.'|'.$this->class_start_at->format('Y-m-d H:i');
     }
 
     /** Lama kelas dalam jam (1.5 = 1 jam 30 menit). */
