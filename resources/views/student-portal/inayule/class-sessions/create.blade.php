@@ -139,6 +139,10 @@
     .inayule-sub .iy-slot { border: 1px solid #e0e6ed; border-radius: 12px; padding: 8px 12px; background: #fff; text-align: left; line-height: 1.3; }
     .inayule-sub .iy-slot small { display: block; color: #888ea8; }
     .inayule-sub .iy-slot.is-selected { border-color: var(--ina-red); background: #fff1f1; color: var(--ina-red); }
+    /* Jam yang sudah ada kelasnya (3 Desember 2026): tampil di deretan yang sama, ditandai "Gabung". */
+    .inayule-sub .iy-slot.is-join { border-color: #1abc9c; background: #f0fbf8; }
+    .inayule-sub .iy-slot.is-join small { color: #138d75; font-weight: 600; }
+    .inayule-sub .iy-slot.is-join.is-selected { border-color: var(--ina-red); background: #fff1f1; }
     .inayule-sub .iy-repeat { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px dashed #e0e6ed; border-radius: 12px; cursor: pointer; margin-bottom: 0; }
     .inayule-sub .iy-repeat input { margin-top: 4px; accent-color: var(--ina-red); }
     .inayule-sub .iy-repeat span { display: flex; flex-direction: column; }
@@ -224,10 +228,10 @@
 
     repeatBox.addEventListener('change', loadRepeat);
 
-    function slotButton(start, title, note, description) {
+    function slotButton(start, title, note, description, isJoin) {
         var button = document.createElement('button');
         button.type = 'button';
-        button.className = 'iy-slot';
+        button.className = 'iy-slot' + (isJoin ? ' is-join' : '');
         button.innerHTML = '<strong>' + title + '</strong>' + (note ? '<small>' + note + '</small>' : '');
         button.addEventListener('click', function () { choose(button, start, description); });
         if (start === preselected) { choose(button, start, description); }
@@ -276,16 +280,19 @@
                 var teacherName = form.querySelector('[name="teacher_user_id"] option:checked').textContent.trim();
                 var dayLabel = new Date(params.date + 'T00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-                group('Gabung kelas yang sudah ada', (options.join || []).map(function (slot) {
+                // 3 Desember 2026: kelas yang sudah ada & jam kosong tampil dalam SATU deretan urut jam, supaya
+                // jam yang sudah diisi siswa lain (mis. 15:00) tidak terlewat. Aturan server tidak berubah.
+                var slots = (options.join || []).map(function (slot) {
                     var seatsLeft = slot.quota - slot.filled;
-                    return slotButton(slot.start, slot.label, slot.filled + ' siswa · sisa ' + seatsLeft + ' kursi',
-                        'Anda akan bergabung di kelas ' + teacherName + ', ' + dayLabel + ' pukul ' + slot.label + ' bersama ' + slot.filled + ' siswa lain.');
+                    return { start: slot.start, button: slotButton(slot.start, slot.label, 'Gabung kelas · ' + slot.filled + ' siswa · sisa ' + seatsLeft + ' kursi',
+                        'Anda akan bergabung di kelas ' + teacherName + ', ' + dayLabel + ' pukul ' + slot.label + ' bersama ' + slot.filled + ' siswa lain.', true) };
+                }).concat((options['new'] || []).map(function (slot) {
+                    return { start: slot.start, button: slotButton(slot.start, slot.label, 'masih kosong',
+                        'Anda membuka kelas baru dengan ' + teacherName + ', ' + dayLabel + ' pukul ' + slot.label + '. Siswa lain dengan paket yang sama bisa ikut bergabung.') };
                 }));
+                slots.sort(function (a, b) { return a.start < b.start ? -1 : (a.start > b.start ? 1 : 0); });
 
-                group('Buka jam baru', (options['new'] || []).map(function (slot) {
-                    return slotButton(slot.start, slot.label, 'masih kosong',
-                        'Anda membuka kelas baru dengan ' + teacherName + ', ' + dayLabel + ' pukul ' + slot.label + '. Siswa lain dengan paket yang sama bisa ikut bergabung.');
-                }));
+                group('Pilih jam kelas', slots.map(function (slot) { return slot.button; }));
 
                 if (!slotArea.children.length) {
                     message('Belum ada jam yang tersedia di tanggal ini. Coba tanggal lain atau pilih pengajar lain.');
@@ -295,7 +302,20 @@
     }
 
     form.querySelectorAll('[data-schedule-input]').forEach(function (field) {
-        field.addEventListener('change', loadSlots);
+        field.addEventListener('change', function () { preselected = ''; loadSlots(); });
+    });
+
+    // 3 Desember 2026: daftar jam diperbarui otomatis saat siswa kembali ke halaman ini (pindah aplikasi/tab lalu
+    // kembali), supaya kelas yang baru diisi siswa lain langsung terlihat. Jam yang sudah dipilih tetap terpilih
+    // kalau masih tersedia.
+    function refreshSlots() {
+        if (!dateInput.value) { return; }
+        preselected = startInput.value || preselected;
+        loadSlots();
+    }
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') { refreshSlots(); }
     });
 
     if (dateInput.value) { loadSlots(); }
